@@ -6,11 +6,24 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A mapping from String keys to values, with the Android class's semantics for the primitive, String and Bundle values
- * the ported Firebase libraries use: a getter returns its default when the key is missing or the value has another
- * type, {@link #containsKey} answers rather than throws, and keys may be null.
+ * A mapping from String keys to values, with the Android class's semantics for the primitive, String, Bundle and
+ * Parcelable values the ported Firebase libraries use: a getter returns its default when the key is missing or the
+ * value has another type, {@link #containsKey} answers rather than throws, and keys may be null. Like Android's it is
+ * itself a {@link Parcelable}, written as its entries.
  */
-public class Bundle {
+public class Bundle implements Parcelable {
+
+    public static final Parcelable.Creator<Bundle> CREATOR = new Parcelable.Creator<Bundle>() {
+        @Override
+        public Bundle createFromParcel(Parcel source) {
+            return source.readBundle();
+        }
+
+        @Override
+        public Bundle[] newArray(int size) {
+            return new Bundle[size];
+        }
+    };
 
     private final Map<String, Object> data;
 
@@ -87,6 +100,15 @@ public class Bundle {
         data.put(key, value);
     }
 
+    public void putParcelable(String key, Parcelable value) {
+        data.put(key, value);
+    }
+
+    /** Stores an array of parcelables, such as the {@code items} of an Analytics e-commerce event. */
+    public void putParcelableArray(String key, Parcelable[] value) {
+        data.put(key, value);
+    }
+
     public boolean getBoolean(String key) {
         return getBoolean(key, false);
     }
@@ -139,6 +161,26 @@ public class Bundle {
 
     public Bundle getBundle(String key) {
         return get(key, Bundle.class, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    public <T extends Parcelable> T getParcelable(String key) {
+        return (T) get(key, Parcelable.class, null);
+    }
+
+    public Parcelable[] getParcelableArray(String key) {
+        return get(key, Parcelable[].class, null);
+    }
+
+    @Override
+    public int describeContents() {
+        return 0;
+    }
+
+    /** Writes the entries with {@link Parcel#writeBundle}; {@link #CREATOR} reads them back with {@link Parcel#readBundle()}. */
+    @Override
+    public void writeToParcel(Parcel dest, int flags) {
+        dest.writeBundle(this);
     }
 
     private <T> T get(String key, Class<T> type, T defaultValue) {

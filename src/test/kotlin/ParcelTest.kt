@@ -193,4 +193,17 @@ class ParcelTest {
         assertEquals(5, parcel.readInt())
         assertFalse(parcel.dataAvail() > 0)
     }
+
+    @Test
+    fun `round trips parcelable arrays as values and directly`() {
+        val parcel = Parcel.obtain()
+        parcel.writeParcelableArray(arrayOf(Timestamp(1L, 2), Timestamp(3L, 4)), 0)
+        parcel.writeParcelableArray<Parcelable>(null, 0)
+        parcel.writeValue(arrayOf<Parcelable>(Uri.parse("https://example.com/a")))
+        parcel.setDataPosition(0)
+
+        assertArrayEquals(arrayOf(Timestamp(1L, 2), Timestamp(3L, 4)), parcel.readParcelableArray(null))
+        assertNull(parcel.readParcelableArray(null))
+        assertArrayEquals(arrayOf(Uri.parse("https://example.com/a")), parcel.readValue(null) as Array<*>)
+    }
 }

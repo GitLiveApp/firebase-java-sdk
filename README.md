@@ -130,9 +130,19 @@ The following libraries are available for the various Firebase products.
 | [Cloud Functions](https://firebase.google.com/docs/functions)                                     | `22.1.1`                |
 | [Remote Config](https://firebase.google.com/docs/remote-config)                                   | `23.1.0`[^2]            |
 | [Installations](https://firebase.google.com/docs/projects/manage-installations)                   | `19.1.2`                |
+| [Google Analytics](https://firebase.google.com/docs/analytics)                                    | N/A[^3]                 |
+| [Cloud Messaging](https://firebase.google.com/docs/cloud-messaging)                               | N/A[^4]                 |
+| [Performance Monitoring](https://firebase.google.com/docs/perf-mon)                               | N/A[^5]                 |
 
 [^1]: Google has not open-sourced the Firebase Auth implementation for Android so a basic implementation using the Rest API is provided.
 [^2]: Realtime updates (`addOnConfigUpdateListener`) and defaults from XML resources are not supported.
+[^3]: Google Analytics has no client for the JVM, so the `com.google.firebase.analytics` API is a no-op: events, user
+properties and consent are accepted and dropped, the instance and session IDs are null.
+[^4]: Messages are received through a device registration the JVM does not have, so `FirebaseMessaging.getInstance()`
+exists but its operations throw `UnsupportedOperationException`; `RemoteMessage` and its `Builder` are an in-memory
+data holder.
+[^5]: There is no Performance Monitoring client for the JVM, so traces and HTTP metrics are kept in memory: they record
+their metrics and attributes, which can be read back, and report nothing.
 
 Is the Firebase library or API you need missing? [Create an issue](https://github.com/GitLiveApp/firebase-java-sdk/issues/new?labels=API+coverage&template=increase-api-coverage.md&title=Add+%5Bclass+name%5D.%5Bfunction+name%5D+to+%5Blibrary+name) to request additional API coverage or be awesome and [submit a PR](https://github.com/GitLiveApp/firebase-java-sdk/fork).
 
