@@ -49,6 +49,7 @@ public final class Parcel {
     private static final int VAL_LIST = 11;
     private static final int VAL_BYTEARRAY = 13;
     private static final int VAL_STRINGARRAY = 14;
+    private static final int VAL_PARCELABLEARRAY = 16;
     private static final int VAL_BYTE = 20;
     private static final int VAL_SERIALIZABLE = 21;
 
@@ -350,6 +351,18 @@ public final class Parcel {
         p.writeToParcel(this, parcelableFlags);
     }
 
+    /** Writes the length of the array, or -1 for a null array, followed by each element with {@link #writeParcelable}. */
+    public <T extends Parcelable> void writeParcelableArray(@Nullable T[] value, int parcelableFlags) {
+        if (value == null) {
+            writeInt(-1);
+            return;
+        }
+        writeInt(value.length);
+        for (T element : value) {
+            writeParcelable(element, parcelableFlags);
+        }
+    }
+
     /**
      * Writes a serialized snapshot of the object, so that changing it afterwards does not change the parcel and each
      * {@link #readSerializable()} returns a fresh copy.
@@ -405,6 +418,9 @@ public final class Parcel {
         } else if (v instanceof String[]) {
             writeInt(VAL_STRINGARRAY);
             writeStringList(Arrays.asList((String[]) v));
+        } else if (v instanceof Parcelable[]) {
+            writeInt(VAL_PARCELABLEARRAY);
+            writeParcelableArray((Parcelable[]) v, 0);
         } else if (v instanceof Byte) {
             writeInt(VAL_BYTE);
             writeByte((Byte) v);
@@ -628,6 +644,20 @@ public final class Parcel {
         return (T) creator.createFromParcel(this);
     }
 
+    /** Reads the array {@link #writeParcelableArray} wrote, each element through its class's {@code CREATOR}. */
+    @Nullable
+    public Parcelable[] readParcelableArray(@Nullable ClassLoader loader) {
+        int n = readInt();
+        if (n < 0) {
+            return null;
+        }
+        Parcelable[] result = new Parcelable[n];
+        for (int i = 0; i < n; i++) {
+            result[i] = readParcelable(loader);
+        }
+        return result;
+    }
+
     /**
      * Deserializes a fresh copy of the object {@link #writeSerializable} wrote. This is the only place the parcel
      * deserializes anything: {@link #unmarshall} keeps serialized objects as bytes until a caller asks for them here.
@@ -672,6 +702,8 @@ public final class Parcel {
             case VAL_STRINGARRAY:
                 ArrayList<String> strings = createStringArrayList();
                 return strings == null ? null : strings.toArray(new String[0]);
+            case VAL_PARCELABLEARRAY:
+                return readParcelableArray(loader);
             case VAL_BYTE:
                 return readByte();
             case VAL_SERIALIZABLE:

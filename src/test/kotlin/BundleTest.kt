@@ -3,6 +3,9 @@
  * Firebase libraries and firebase-kotlin-sdk's Analytics use.
  */
 import android.os.Bundle
+import android.os.Parcel
+import com.google.firebase.Timestamp
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -72,5 +75,38 @@ class BundleTest {
         assertFalse(target.containsKey("b"))
         target.clear()
         assertTrue(target.isEmpty())
+    }
+
+    @Test
+    fun `stores parcelables and parcelable arrays`() {
+        val bundle = Bundle()
+        bundle.putParcelable("timestamp", Timestamp(1L, 2))
+        bundle.putParcelableArray("items", arrayOf(Bundle().apply { putString("item_id", "SKU_1") }, Bundle().apply { putString("item_id", "SKU_2") }))
+
+        assertEquals(Timestamp(1L, 2), bundle.getParcelable<Timestamp>("timestamp"))
+        assertArrayEquals(arrayOf("SKU_1", "SKU_2"), bundle.getParcelableArray("items")!!.map { (it as Bundle).getString("item_id") }.toTypedArray())
+        assertNull(bundle.getParcelable<Timestamp>("items"))
+        assertNull(bundle.getParcelableArray("timestamp"))
+    }
+
+    @Test
+    fun `is a parcelable written as its entries`() {
+        val bundle = Bundle().apply {
+            putString("string", "value")
+            putLong("long", 3L)
+            putBundle("nested", Bundle().apply { putBoolean("flag", true) })
+            putParcelableArray("items", arrayOf(Bundle().apply { putInt("quantity", 2) }))
+        }
+        val parcel = Parcel.obtain()
+        parcel.writeParcelable(bundle, 0)
+        parcel.setDataPosition(0)
+
+        val copy = parcel.readParcelable<Bundle>(null)!!
+        assertEquals(0, bundle.describeContents())
+        assertEquals("value", copy.getString("string"))
+        assertEquals(3L, copy.getLong("long"))
+        assertTrue(copy.getBundle("nested")!!.getBoolean("flag"))
+        assertEquals(2, (copy.getParcelableArray("items")!!.single() as Bundle).getInt("quantity"))
+        assertEquals(bundle.keySet(), copy.keySet())
     }
 }
