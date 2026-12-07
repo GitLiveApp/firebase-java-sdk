@@ -3,6 +3,8 @@
  * with their KeyValueBuilder, so that code written against them compiles against this SDK like it does against the other
  * ported libraries' facades.
  */
+@file:JvmName("FirebaseCrashlyticsKt")
+
 package com.google.firebase.crashlytics
 
 import com.google.firebase.Firebase
