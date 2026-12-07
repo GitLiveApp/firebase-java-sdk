@@ -133,6 +133,7 @@ The following libraries are available for the various Firebase products.
 | [Google Analytics](https://firebase.google.com/docs/analytics)                                    | N/A[^3]                 |
 | [Cloud Messaging](https://firebase.google.com/docs/cloud-messaging)                               | N/A[^4]                 |
 | [Performance Monitoring](https://firebase.google.com/docs/perf-mon)                               | N/A[^5]                 |
+| [Crashlytics](https://firebase.google.com/docs/crashlytics)                                       | N/A[^6]                 |
 
 [^1]: Google has not open-sourced the Firebase Auth implementation for Android so a basic implementation using the Rest API is provided.
 [^2]: Realtime updates (`addOnConfigUpdateListener`) and defaults from XML resources are not supported.
@@ -143,6 +144,16 @@ exists but its operations throw `UnsupportedOperationException`; `RemoteMessage`
 data holder.
 [^5]: There is no Performance Monitoring client for the JVM, so traces and HTTP metrics are kept in memory: they record
 their metrics and attributes, which can be read back, and report nothing.
+[^6]: Crashlytics has no client for the JVM, so the `com.google.firebase.crashlytics` API is a no-op: recorded exceptions
+and log messages are written to the `FirebasePlatform` log and dropped, custom keys and the user ID are dropped, and there
+are never unsent reports or a previous crash.
+
+Google Analytics, Cloud Messaging, Performance Monitoring and Crashlytics have no client for the JVM, so their Android
+API is provided as a stand-in that follows one rule.
+A call whose effect nothing in the app can observe is a no-op (Google Analytics, Crashlytics). State the app writes and
+reads back is kept in memory (Performance Monitoring's traces and metrics). A call whose only possible return value would
+have to be made up throws `UnsupportedOperationException` instead of handing the app a value it would act on (Cloud
+Messaging's registration token).
 
 Is the Firebase library or API you need missing? [Create an issue](https://github.com/GitLiveApp/firebase-java-sdk/issues/new?labels=API+coverage&template=increase-api-coverage.md&title=Add+%5Bclass+name%5D.%5Bfunction+name%5D+to+%5Blibrary+name) to request additional API coverage or be awesome and [submit a PR](https://github.com/GitLiveApp/firebase-java-sdk/fork).
 
