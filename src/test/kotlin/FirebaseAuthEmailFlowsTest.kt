@@ -94,9 +94,9 @@ class FirebaseAuthEmailFlowsTest : FirebaseTest() {
     fun `server errors arrive as the android exception types`() =
         runTest {
             val invalidCode = assertThrows(FirebaseAuthActionCodeException::class.java) { runBlocking { auth.checkActionCode("not-a-code").await() } }
-            assertEquals("INVALID_OOB_CODE", invalidCode.errorCode)
+            assertEquals("ERROR_INVALID_ACTION_CODE", invalidCode.errorCode)
             val weak = assertThrows(FirebaseAuthWeakPasswordException::class.java) { runBlocking { auth.createUserWithEmailAndPassword(email, "123").await() } }
-            assertEquals("WEAK_PASSWORD", weak.errorCode)
+            assertEquals("ERROR_WEAK_PASSWORD", weak.errorCode)
             assertNotNull(weak.reason)
         }
 

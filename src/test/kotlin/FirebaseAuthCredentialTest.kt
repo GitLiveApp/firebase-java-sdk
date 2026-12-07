@@ -2,13 +2,21 @@ import android.app.Application
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebasePlatform
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthActionCodeException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUserImpl
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.OAuthCredential
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.initialize
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.tasks.await
@@ -16,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -329,7 +338,7 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             )
 
             val exception =
-                assertThrows(FirebaseAuthInvalidUserException::class.java) {
+                assertThrows(FirebaseAuthUserCollisionException::class.java) {
                     kotlinx.coroutines.runBlocking {
                         auth.currentUser!!
                             .linkWithCredential(
@@ -337,6 +346,7 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
                             ).await()
                     }
                 }
+            assertEquals("ERROR_CREDENTIAL_ALREADY_IN_USE", exception.errorCode)
             assertEquals("jvm-user", auth.currentUser?.uid)
             assertTrue(platform.values.values.single().contains("original-token"))
             assertTrue(exception.message.orEmpty().contains("FEDERATED_USER_ID_ALREADY_LINKED"))
@@ -400,6 +410,95 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             assertTrue(callbackThreads.all { it.startsWith("firebase-platform-main") })
             auth.removeAuthStateListener(authListener)
             auth.removeIdTokenListener(tokenListener)
+        }
+
+    @Test
+    fun `server errors become the Android SDK's exceptions and error codes`() {
+        val cases =
+            listOf(
+                Triple("EMAIL_EXISTS", FirebaseAuthUserCollisionException::class.java, "ERROR_EMAIL_ALREADY_IN_USE"),
+                Triple("INVALID_PASSWORD", FirebaseAuthInvalidCredentialsException::class.java, "ERROR_WRONG_PASSWORD"),
+                Triple("INVALID_LOGIN_CREDENTIALS", FirebaseAuthInvalidCredentialsException::class.java, "ERROR_INVALID_CREDENTIAL"),
+                Triple("EMAIL_NOT_FOUND", FirebaseAuthInvalidUserException::class.java, "ERROR_USER_NOT_FOUND"),
+                Triple("USER_DISABLED", FirebaseAuthInvalidUserException::class.java, "ERROR_USER_DISABLED"),
+                Triple("INVALID_OOB_CODE", FirebaseAuthActionCodeException::class.java, "ERROR_INVALID_ACTION_CODE"),
+                Triple("CREDENTIAL_TOO_OLD_LOGIN_AGAIN", FirebaseAuthRecentLoginRequiredException::class.java, "ERROR_REQUIRES_RECENT_LOGIN"),
+                Triple("WEAK_PASSWORD : Password should be at least 6 characters", FirebaseAuthWeakPasswordException::class.java, "ERROR_WEAK_PASSWORD"),
+                Triple("SOMETHING_NEW", FirebaseAuthException::class.java, "ERROR_SOMETHING_NEW")
+            )
+        for ((serverMessage, type, errorCode) in cases) {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(400)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"error":{"message":"$serverMessage"}}""")
+            )
+            val exception =
+                assertThrows(FirebaseAuthException::class.java) {
+                    kotlinx.coroutines.runBlocking {
+                        auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
+                    }
+                }
+            assertEquals(serverMessage, type, exception.javaClass)
+            assertEquals(serverMessage, errorCode, exception.errorCode)
+            assertTrue(exception.message.orEmpty().startsWith(serverMessage))
+            server.takeRequest()
+        }
+        assertEquals("Password should be at least 6 characters", FirebaseAuth.getInstance(app).authExceptionFor("WEAK_PASSWORD : Password should be at least 6 characters", "x").let { (it as FirebaseAuthWeakPasswordException).reason })
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"message":"TOO_MANY_ATTEMPTS_TRY_LATER"}}""")
+        )
+        assertThrows(FirebaseTooManyRequestsException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
+            }
+        }
+    }
+
+    @Test
+    fun `token claims keep the types the interop GetTokenResult expects`() =
+        runTest {
+            val payload =
+                Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    """{"aud":"fir-java-sdk","exp":1700003600,"iat":1700000000,"auth_time":1700000000,"email":"jvm@example.com","firebase":{"sign_in_provider":"google.com"}}""".toByteArray()
+                )
+            server.enqueue(successfulAuthResponse(idToken = "header.$payload.signature"))
+            auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
+
+            val result = auth.currentUser!!.getIdToken(false).await()
+            assertEquals(1700003600L, result.expirationTimestamp)
+            assertEquals(1700000000L, result.issuedAtTimestamp)
+            assertEquals(1700000000L, result.authTimestamp)
+            assertEquals("google.com", result.signInProvider)
+            assertEquals("jvm@example.com", result.claims["email"])
+            assertTrue(result.claims["exp"] is Int)
+        }
+
+    @Test
+    fun `updateProfile sends only the fields that were set and deletes the ones set to null`() =
+        runTest {
+            server.enqueue(successfulAuthResponse(idToken = firebaseToken()))
+            auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
+            server.takeRequest()
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user","displayName":"Compat"}"""))
+            auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setDisplayName("Compat").build()).await()
+            val onlyName = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals("Compat", onlyName["displayName"]?.jsonPrimitive?.content)
+            assertFalse(onlyName.containsKey("photoUrl"))
+            assertFalse(onlyName.containsKey("deleteAttribute"))
+            assertEquals("Compat", auth.currentUser?.displayName)
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user"}"""))
+            auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setPhotoUri(null).build()).await()
+            val deletePhoto = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertFalse(deletePhoto.containsKey("displayName"))
+            assertFalse(deletePhoto.containsKey("photoUrl"))
+            assertEquals(listOf("PHOTO_URL"), deletePhoto["deleteAttribute"]?.jsonArray?.map { it.jsonPrimitive.content })
         }
 
     private fun successfulAuthResponse(

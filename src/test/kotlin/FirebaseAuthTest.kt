@@ -1,6 +1,6 @@
 import android.net.Uri
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
@@ -102,13 +102,14 @@ class FirebaseAuthTest : FirebaseTest() {
         runTest {
             auth.createUserWithEmailAndPassword(email, "test123").await()
 
+            // The Android SDK's exception and code for the server's INVALID_PASSWORD.
             val exception =
-                assertThrows(FirebaseAuthInvalidUserException::class.java) {
+                assertThrows(FirebaseAuthInvalidCredentialsException::class.java) {
                     runBlocking {
                         auth.signInWithEmailAndPassword(email, "wrongpassword").await()
                     }
                 }
 
-            assertEquals("INVALID_PASSWORD", exception.errorCode)
+            assertEquals("ERROR_WRONG_PASSWORD", exception.errorCode)
         }
 }

@@ -10,6 +10,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebasePlatform
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.internal.InternalAuthProvider
 import com.google.firebase.internal.InternalTokenResult
 import com.google.firebase.internal.api.FirebaseNoSignedInUserException
@@ -139,7 +140,9 @@ data class FirebaseUserImpl internal constructor(
             is JsonNull -> null
             is JsonArray -> map { it.value }
             is JsonObject -> jsonObject.mapValues { (_, it) -> it.value }
-            is JsonPrimitive -> booleanOrNull ?: doubleOrNull ?: content
+            // Numbers keep the types the Android SDK's JSON parsing gives them: whole numbers are Int (the interop
+            // GetTokenResult casts the exp, iat and auth_time claims to Integer), larger ones Long, the rest Double.
+            is JsonPrimitive -> if (isString) content else booleanOrNull ?: intOrNull ?: longOrNull ?: doubleOrNull ?: content
             else -> TODO()
         }
 
@@ -527,28 +530,64 @@ class FirebaseAuth constructor(
         action: String,
         request: Request,
         response: Response
-    ): FirebaseAuthException {
-        val body = response.body?.use { it.string() }.orEmpty()
-        val serverMessage =
-            runCatching {
-                jsonParser
-                    .parseToJsonElement(body)
-                    .jsonObject["error"]
-                    ?.jsonObject
-                    ?.get("message")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-            }.getOrNull() ?: "UNKNOWN_ERROR"
+    ): FirebaseException =
+        authExceptionFor(
+            serverMessageOf(response.body?.use { it.string() }.orEmpty()),
+            "$action API returned an error, with endpoint [${request.method}] ${request.url.encodedPath} -- response [${response.code}] ${response.message}"
+        )
+
+    /** The `error.message` of an Identity Toolkit error body, e.g. `EMAIL_EXISTS` or `WEAK_PASSWORD : Password should be at least 6 characters`. */
+    internal fun serverMessageOf(body: String): String =
+        runCatching {
+            jsonParser
+                .parseToJsonElement(body)
+                .jsonObject["error"]
+                ?.jsonObject
+                ?.get("message")
+                ?.jsonPrimitive
+                ?.contentOrNull
+        }.getOrNull() ?: "UNKNOWN_ERROR"
+
+    /**
+     * The exception the Android SDK throws for an Identity Toolkit error. Its error codes are the server's behind an
+     * `ERROR_` prefix, renamed where the Android SDK renames them, and sorted into the Android SDK's exception classes;
+     * a code the Android SDK does not name keeps the server's name behind the prefix, so nothing is lost.
+     */
+    internal fun authExceptionFor(
+        serverMessage: String,
+        detail: String
+    ): FirebaseException {
         // The server appends a reason to some codes: "WEAK_PASSWORD : Password should be at least 6 characters".
-        val errorCode = serverMessage.substringBefore(" :").substringBefore(":")
-        val message =
-            "$serverMessage: $action API returned an error, " +
-                "with endpoint [${request.method}] ${request.url.encodedPath} -- " +
-                "response [${response.code}] ${response.message}"
-        return when (errorCode) {
-            "INVALID_OOB_CODE", "EXPIRED_OOB_CODE" -> FirebaseAuthActionCodeException(errorCode, message)
-            "WEAK_PASSWORD" -> FirebaseAuthWeakPasswordException(errorCode, message, serverMessage.substringAfter(':', "").trim().ifEmpty { null })
-            else -> FirebaseAuthInvalidUserException(serverMessage, message)
+        val serverCode = serverMessage.substringBefore(" :").substringBefore(":").trim()
+        val reason = serverMessage.substringAfter(':', "").trim().ifEmpty { null }
+        val message = "$serverMessage: $detail"
+        return when (serverCode) {
+            "EMAIL_EXISTS" -> FirebaseAuthUserCollisionException("ERROR_EMAIL_ALREADY_IN_USE", message)
+            "FEDERATED_USER_ID_ALREADY_LINKED" -> FirebaseAuthUserCollisionException("ERROR_CREDENTIAL_ALREADY_IN_USE", message)
+            "ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" -> FirebaseAuthUserCollisionException("ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL", message)
+            "PROVIDER_ALREADY_LINKED" -> FirebaseAuthUserCollisionException("ERROR_PROVIDER_ALREADY_LINKED", message)
+            "INVALID_PASSWORD" -> FirebaseAuthInvalidCredentialsException("ERROR_WRONG_PASSWORD", message)
+            "INVALID_LOGIN_CREDENTIALS", "INVALID_IDP_RESPONSE" -> FirebaseAuthInvalidCredentialsException("ERROR_INVALID_CREDENTIAL", message)
+            "INVALID_EMAIL" -> FirebaseAuthInvalidCredentialsException("ERROR_INVALID_EMAIL", message)
+            "MISSING_EMAIL" -> FirebaseAuthInvalidCredentialsException("ERROR_MISSING_EMAIL", message)
+            "MISSING_PASSWORD" -> FirebaseAuthInvalidCredentialsException("ERROR_MISSING_PASSWORD", message)
+            "INVALID_CUSTOM_TOKEN" -> FirebaseAuthInvalidCredentialsException("ERROR_INVALID_CUSTOM_TOKEN", message)
+            "CUSTOM_TOKEN_MISMATCH" -> FirebaseAuthInvalidCredentialsException("ERROR_CUSTOM_TOKEN_MISMATCH", message)
+            "INVALID_CODE" -> FirebaseAuthInvalidCredentialsException("ERROR_INVALID_VERIFICATION_CODE", message)
+            "SESSION_EXPIRED" -> FirebaseAuthInvalidCredentialsException("ERROR_SESSION_EXPIRED", message)
+            "WEAK_PASSWORD" -> FirebaseAuthWeakPasswordException("ERROR_WEAK_PASSWORD", message, reason)
+            "EMAIL_NOT_FOUND", "USER_NOT_FOUND" -> FirebaseAuthInvalidUserException("ERROR_USER_NOT_FOUND", message)
+            "USER_DISABLED" -> FirebaseAuthInvalidUserException("ERROR_USER_DISABLED", message)
+            "TOKEN_EXPIRED" -> FirebaseAuthInvalidUserException("ERROR_USER_TOKEN_EXPIRED", message)
+            "INVALID_ID_TOKEN", "INVALID_REFRESH_TOKEN" -> FirebaseAuthInvalidUserException("ERROR_INVALID_USER_TOKEN", message)
+            "INVALID_OOB_CODE" -> FirebaseAuthActionCodeException("ERROR_INVALID_ACTION_CODE", message)
+            "EXPIRED_OOB_CODE" -> FirebaseAuthActionCodeException("ERROR_EXPIRED_ACTION_CODE", message)
+            "CREDENTIAL_TOO_OLD_LOGIN_AGAIN" -> FirebaseAuthRecentLoginRequiredException("ERROR_REQUIRES_RECENT_LOGIN", message)
+            "TOO_MANY_ATTEMPTS_TRY_LATER" -> FirebaseTooManyRequestsException(message)
+            "OPERATION_NOT_ALLOWED" -> FirebaseAuthException("ERROR_OPERATION_NOT_ALLOWED", message)
+            "NO_SUCH_PROVIDER" -> FirebaseAuthException("ERROR_NO_SUCH_PROVIDER", message)
+            "UNKNOWN_ERROR" -> FirebaseAuthException("ERROR_INTERNAL_ERROR", message)
+            else -> FirebaseAuthException("ERROR_$serverCode", message)
         }
     }
 
@@ -629,10 +668,7 @@ class FirebaseAuth constructor(
                     val responseBody = response.body?.use { it.string() }
 
                     if (!response.isSuccessful || responseBody == null) {
-                        signOutAndThrowInvalidUserException(
-                            responseBody.orEmpty(),
-                            "token API returned an error"
-                        )
+                        signOutAndFail(authExceptionFor(serverMessageOf(responseBody.orEmpty()), "token API returned an error"))
                     } else {
                         jsonParser.parseToJsonElement(responseBody).jsonObject.apply {
                             val newUser =
@@ -651,9 +687,11 @@ class FirebaseAuth constructor(
                                     urlFactory = urlFactory
                                 )
                             if (newUser.claims["aud"] != app.options.projectId) {
-                                signOutAndThrowInvalidUserException(
-                                    newUser.claims.toString(),
-                                    "Project ID's do not match ${newUser.claims["aud"]} != ${app.options.projectId}"
+                                signOutAndFail(
+                                    FirebaseAuthInvalidUserException(
+                                        "ERROR_INVALID_USER_TOKEN",
+                                        "Project ID's do not match ${newUser.claims["aud"]} != ${app.options.projectId}: ${newUser.claims}"
+                                    )
                                 )
                             } else {
                                 this@FirebaseAuth.user = newUser
@@ -663,12 +701,9 @@ class FirebaseAuth constructor(
                     }
                 }
 
-                private fun signOutAndThrowInvalidUserException(
-                    body: String,
-                    message: String
-                ) {
+                private fun signOutAndFail(exception: FirebaseException) {
                     signOut()
-                    source.setException(FirebaseAuthInvalidUserException(body, message))
+                    source.setException(exception)
                 }
             }
         )
@@ -755,14 +790,17 @@ class FirebaseAuth constructor(
     internal fun updateProfile(request: UserProfileChangeRequest): Task<Unit> {
         val source = TaskCompletionSource<Unit>()
 
+        // As the Android SDK: a field that was not set is left out (the server rejects a JSON null), one set to null is deleted.
+        val deleted = listOfNotNull("DISPLAY_NAME".takeIf { request.removeDisplayName }, "PHOTO_URL".takeIf { request.removePhotoUrl })
         val body =
             JsonObject(
-                mapOf(
-                    "idToken" to JsonPrimitive(user?.idToken),
-                    "displayName" to JsonPrimitive(request.displayName),
-                    "photoUrl" to JsonPrimitive(request.photoUrl),
-                    "returnSecureToken" to JsonPrimitive(true)
-                )
+                buildMap {
+                    put("idToken", JsonPrimitive(user?.idToken))
+                    request.displayName?.let { put("displayName", JsonPrimitive(it)) }
+                    request.photoUrl?.let { put("photoUrl", JsonPrimitive(it)) }
+                    if (deleted.isNotEmpty()) put("deleteAttribute", JsonArray(deleted.map(::JsonPrimitive)))
+                    put("returnSecureToken", JsonPrimitive(true))
+                }
             ).toString().toRequestBody(json)
         val req =
             Request
