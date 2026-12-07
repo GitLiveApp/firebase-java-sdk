@@ -373,22 +373,19 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             val authStateChanged = CountDownLatch(1)
             val idTokenChanged = CountDownLatch(1)
             val callbackThreads = mutableListOf<String>()
+            // Lambdas, as Android code writes them: the listeners are fun interfaces so the SAM conversion compiles here too.
             val authListener =
-                object : FirebaseAuth.AuthStateListener {
-                    override fun onAuthStateChanged(auth: FirebaseAuth) {
-                        if (auth.currentUser?.uid == "jvm-user") {
-                            callbackThreads += Thread.currentThread().name
-                            authStateChanged.countDown()
-                        }
+                FirebaseAuth.AuthStateListener { auth ->
+                    if (auth.currentUser?.uid == "jvm-user") {
+                        callbackThreads += Thread.currentThread().name
+                        authStateChanged.countDown()
                     }
                 }
             val tokenListener =
-                object : FirebaseAuth.IdTokenListener {
-                    override fun onIdTokenChanged(auth: FirebaseAuth) {
-                        if (auth.currentUser?.uid == "jvm-user") {
-                            callbackThreads += Thread.currentThread().name
-                            idTokenChanged.countDown()
-                        }
+                FirebaseAuth.IdTokenListener { auth ->
+                    if (auth.currentUser?.uid == "jvm-user") {
+                        callbackThreads += Thread.currentThread().name
+                        idTokenChanged.countDown()
                     }
                 }
             auth.addAuthStateListener(authListener)

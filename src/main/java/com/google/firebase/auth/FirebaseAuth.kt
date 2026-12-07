@@ -856,13 +856,15 @@ class FirebaseAuth constructor(
         authStateListeners.remove(listener)
     }
 
+    // Both are Java interfaces in the Android SDK, so Kotlin lets a lambda stand in for them (`AuthStateListener { }`);
+    // declared as fun interfaces here to keep that SAM conversion available on the JVM.
     @FunctionalInterface
-    interface AuthStateListener {
+    fun interface AuthStateListener {
         fun onAuthStateChanged(auth: FirebaseAuth)
     }
 
     @FunctionalInterface
-    interface IdTokenListener {
+    fun interface IdTokenListener {
         fun onIdTokenChanged(auth: FirebaseAuth)
     }
 
