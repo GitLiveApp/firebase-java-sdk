@@ -32,6 +32,7 @@ class FirebaseCrashlyticsTest : FirebaseTest() {
         val crashlytics = FirebaseCrashlytics.getInstance()
         assertSame(crashlytics, FirebaseCrashlytics.getInstance())
         assertSame(crashlytics, Firebase.crashlytics)
+        assertSame(crashlytics, app.get(FirebaseCrashlytics::class.java))
     }
 
     @Test
@@ -82,13 +83,15 @@ class FirebaseCrashlyticsTest : FirebaseTest() {
         app
         val crashlytics = FirebaseCrashlytics.getInstance()
         crashlytics.setCrashlyticsCollectionEnabled(null)
-        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
-        crashlytics.setCrashlyticsCollectionEnabled(false)
-        assertFalse(crashlytics.isCrashlyticsCollectionEnabled())
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled)
+        crashlytics.isCrashlyticsCollectionEnabled = false
+        assertFalse(crashlytics.isCrashlyticsCollectionEnabled)
         crashlytics.setCrashlyticsCollectionEnabled(null as Boolean?)
-        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled)
+        crashlytics.setCrashlyticsCollectionEnabled(false)
+        assertFalse(crashlytics.isCrashlyticsCollectionEnabled)
         crashlytics.setCrashlyticsCollectionEnabled(true)
-        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled)
     }
 
     @Test

@@ -18,8 +18,12 @@ import com.google.firebase.FirebasePlatform
  */
 class FirebaseCrashlytics private constructor() {
 
+    /**
+     * Whether collection is enabled, true by default; the Android SDK persists the setting, here it is kept in memory,
+     * as nothing is collected on the JVM either way.
+     */
     @Volatile
-    private var collectionEnabled = true
+    var isCrashlyticsCollectionEnabled: Boolean = true
 
     /** Records a non-fatal exception: written to the platform log on the JVM, as there is no report to attach it to. */
     fun recordException(throwable: Throwable) {
@@ -86,17 +90,9 @@ class FirebaseCrashlytics private constructor() {
     /** Whether the app crashed on its previous run: always false, as no crash is recorded on the JVM. */
     fun didCrashOnPreviousExecution(): Boolean = false
 
-    /** Whether collection is enabled: the value set with [setCrashlyticsCollectionEnabled], true by default. */
-    fun isCrashlyticsCollectionEnabled(): Boolean = collectionEnabled
-
-    /** Enables or disables collection; kept in memory, as nothing is collected on the JVM either way. */
-    fun setCrashlyticsCollectionEnabled(enabled: Boolean) {
-        collectionEnabled = enabled
-    }
-
     /** Enables or disables collection; null restores the default, which is enabled. */
     fun setCrashlyticsCollectionEnabled(enabled: Boolean?) {
-        collectionEnabled = enabled ?: true
+        isCrashlyticsCollectionEnabled = enabled ?: true
     }
 
     override fun toString(): String = "FirebaseCrashlytics"
@@ -104,7 +100,10 @@ class FirebaseCrashlytics private constructor() {
     companion object {
         private val instance = FirebaseCrashlytics()
 
-        /** The Crashlytics singleton; like the Android SDK, it needs the default [FirebaseApp] to be initialized. */
+        /**
+         * The Crashlytics singleton; like the Android SDK, it needs the default [FirebaseApp] to be initialized. It is
+         * also the component [CrashlyticsRegistrar] registers, so `app.get(FirebaseCrashlytics::class.java)` returns it.
+         */
         @JvmStatic
         fun getInstance(): FirebaseCrashlytics {
             FirebaseApp.getInstance()
