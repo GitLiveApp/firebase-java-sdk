@@ -59,7 +59,9 @@ class FirebaseAuthApiTest : FirebaseTest() {
                 .build()
         assertEquals("https://example.com/finish", settings.url)
         assertTrue(settings.canHandleCodeInApp())
-        assertEquals("com.example.ios", settings.iOSBundle)
+        assertEquals("com.example.ios", settings.iosBundle)
+        // Java callers, and the kotlin-sdk's header-stub check, see the Android SDK's getter name.
+        assertEquals("com.example.ios", ActionCodeSettings::class.java.getMethod("getIOSBundle").invoke(settings))
         assertEquals("com.example", settings.androidPackageName)
         assertTrue(settings.androidInstallApp)
         assertEquals("12", settings.androidMinimumVersion)
@@ -160,6 +162,14 @@ class FirebaseAuthApiTest : FirebaseTest() {
             assertNull(auth.languageCode)
             auth.languageCode = "de"
             assertEquals("de", auth.languageCode)
+            auth.setLanguageCode("fr") // the Android SDK's Java setter, as Android code calls it
+            assertEquals("fr", auth.languageCode)
+            assertEquals("fr", FirebaseAuth::class.java.getMethod("getLanguageCode").invoke(auth))
+            FirebaseAuth::class.java.getMethod("setLanguageCode", String::class.java).invoke(auth, "it")
+            assertEquals("it", auth.languageCode)
+            assertThrows(UnsupportedOperationException::class.java) { auth.setTenantId("tenant") }
+            auth.setCustomAuthDomain("auth.example.com")
+            assertEquals("auth.example.com", auth.customAuthDomain)
             auth.useAppLanguage()
             assertEquals(Locale.getDefault().toLanguageTag(), auth.languageCode)
             auth.languageCode = null

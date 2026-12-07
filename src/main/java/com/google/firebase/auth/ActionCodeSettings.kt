@@ -9,7 +9,9 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 class ActionCodeSettings private constructor(
     val url: String,
-    val iOSBundle: String?,
+    /** The iOS bundle id; `getIOSBundle()` to Java, as in the Android SDK, and so `iosBundle` to Kotlin code written against it. */
+    @get:JvmName("getIOSBundle")
+    val iosBundle: String?,
     val androidPackageName: String?,
     val androidInstallApp: Boolean,
     val androidMinimumVersion: String?,
@@ -24,7 +26,7 @@ class ActionCodeSettings private constructor(
         buildMap {
             put("continueUrl", JsonPrimitive(url))
             put("canHandleCodeInApp", JsonPrimitive(handleCodeInApp))
-            iOSBundle?.let { put("iOSBundleId", JsonPrimitive(it)) }
+            iosBundle?.let { put("iOSBundleId", JsonPrimitive(it)) }
             androidPackageName?.let {
                 put("androidPackageName", JsonPrimitive(it))
                 put("androidInstallApp", JsonPrimitive(androidInstallApp))
