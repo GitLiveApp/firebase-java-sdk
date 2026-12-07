@@ -1183,8 +1183,20 @@ class FirebaseAuth constructor(
         return Tasks.forResult<Void>(null)
     }
 
+    // The Android SDK exposes these settings as Java getters and setters, so Kotlin code written against it uses either
+    // the property (`auth.languageCode = "fr"`) or the setter (`auth.setLanguageCode("fr")`). A Kotlin property offers only
+    // the former, so each has an explicit setter function as well; the property's own setter is renamed and hidden from
+    // Java so that the two do not clash on the JVM, where Java callers see exactly the Android SDK's getter and setter.
+
     /** The language of the emails this instance sends, as the `X-Firebase-Locale` header; null for the project default. */
+    @set:JvmSynthetic
+    @set:JvmName("setLanguageCodeProperty")
     var languageCode: String? = null
+
+    /** Sets [languageCode], as the Android SDK's Java setter. */
+    fun setLanguageCode(languageCode: String?) {
+        this.languageCode = languageCode
+    }
 
     /** Sets [languageCode] to the JVM's default locale. */
     fun useAppLanguage() {
@@ -1192,14 +1204,28 @@ class FirebaseAuth constructor(
     }
 
     /** The tenant to sign in to. The JVM port signs in to the project's default tenant only, so a tenant cannot be set. */
+    @set:JvmSynthetic
+    @set:JvmName("setTenantIdProperty")
     var tenantId: String? = null
         set(value) {
             if (value != null) throw UnsupportedOperationException("Multi-tenancy is not supported by firebase-java-sdk")
             field = null
         }
 
+    /** Sets [tenantId], as the Android SDK's Java setter. */
+    fun setTenantId(tenantId: String?) {
+        this.tenantId = tenantId
+    }
+
     /** The domain hosting the project's sign-in helpers; the JVM port runs no browser flows, so it is only kept. */
+    @set:JvmSynthetic
+    @set:JvmName("setCustomAuthDomainProperty")
     var customAuthDomain: String? = null
+
+    /** Sets [customAuthDomain], as the Android SDK's Java setter. */
+    fun setCustomAuthDomain(customAuthDomain: String?) {
+        this.customAuthDomain = customAuthDomain
+    }
 
     val firebaseAuthSettings: FirebaseAuthSettings = FirebaseAuthSettingsImpl()
 
