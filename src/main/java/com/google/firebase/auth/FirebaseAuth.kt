@@ -874,8 +874,9 @@ class FirebaseAuth constructor(
                                     expiresIn = newBody["expiresIn"]?.jsonPrimitive?.intOrNull ?: prev.expiresIn,
                                     createdAt = prev.createdAt,
                                     storedEmail = newBody["newEmail"]?.jsonPrimitive?.contentOrNull ?: prev.email,
-                                    storedPhotoUrl = newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
-                                    storedDisplayName = newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
+                                    // A deleted field is absent from the response, so the previous value must not be kept.
+                                    storedPhotoUrl = if (request.removePhotoUrl) null else newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
+                                    storedDisplayName = if (request.removeDisplayName) null else newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
                                     storedPhoneNumber = prev.phoneNumber,
                                     storedEmailVerified = prev.isEmailVerified,
                                     lastSignInAt = prev.lastSignInAt,
