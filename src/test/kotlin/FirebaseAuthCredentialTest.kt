@@ -496,12 +496,21 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             // A reference the app kept sees the change too, as the Android SDK's single mutable user would.
             assertEquals("Compat", before.displayName)
 
-            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user"}"""))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user","displayName":"Compat","photoUrl":"https://example.com/photo.png"}"""))
+            auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setPhotoUri(android.net.Uri.parse("https://example.com/photo.png")).build()).await()
+            server.takeRequest()
+            assertEquals("https://example.com/photo.png", auth.currentUser?.photoUrl?.toString())
+
+            // The server leaves a deleted field out of its response; the user must not keep the old value.
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user","displayName":"Compat"}"""))
             auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setPhotoUri(null).build()).await()
             val deletePhoto = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
             assertFalse(deletePhoto.containsKey("displayName"))
             assertFalse(deletePhoto.containsKey("photoUrl"))
             assertEquals(listOf("PHOTO_URL"), deletePhoto["deleteAttribute"]?.jsonArray?.map { it.jsonPrimitive.content })
+            assertEquals(null, auth.currentUser?.photoUrl)
+            assertEquals("Compat", auth.currentUser?.displayName)
+            assertEquals(null, before.photoUrl)
         }
 
     @Test
