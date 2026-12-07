@@ -485,13 +485,16 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
             server.takeRequest()
 
+            val before = auth.currentUser!!
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user","displayName":"Compat"}"""))
-            auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setDisplayName("Compat").build()).await()
+            before.updateProfile(UserProfileChangeRequest.Builder().setDisplayName("Compat").build()).await()
             val onlyName = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
             assertEquals("Compat", onlyName["displayName"]?.jsonPrimitive?.content)
             assertFalse(onlyName.containsKey("photoUrl"))
             assertFalse(onlyName.containsKey("deleteAttribute"))
             assertEquals("Compat", auth.currentUser?.displayName)
+            // A reference the app kept sees the change too, as the Android SDK's single mutable user would.
+            assertEquals("Compat", before.displayName)
 
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"localId":"jvm-user"}"""))
             auth.currentUser!!.updateProfile(UserProfileChangeRequest.Builder().setPhotoUri(null).build()).await()
@@ -499,6 +502,18 @@ class FirebaseAuthCredentialTest : FirebaseTest() {
             assertFalse(deletePhoto.containsKey("displayName"))
             assertFalse(deletePhoto.containsKey("photoUrl"))
             assertEquals(listOf("PHOTO_URL"), deletePhoto["deleteAttribute"]?.jsonArray?.map { it.jsonPrimitive.content })
+        }
+
+    @Test
+    fun `deleting the signed-in user signs out`() =
+        runTest {
+            server.enqueue(successfulAuthResponse(idToken = firebaseToken()))
+            auth.signInWithCredential(GoogleAuthProvider.getCredential("google-token", null)).await()
+            server.takeRequest()
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"kind":"identitytoolkit#DeleteAccountResponse"}"""))
+            auth.currentUser!!.delete().await()
+            assertEquals(null, auth.currentUser)
         }
 
     private fun successfulAuthResponse(

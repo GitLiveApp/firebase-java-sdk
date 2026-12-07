@@ -66,12 +66,16 @@ data class FirebaseUserImpl internal constructor(
     val refreshToken: String,
     val expiresIn: Int,
     val createdAt: Long,
-    override val email: String?,
+    @SerialName("email")
+    private val storedEmail: String?,
     @SerialName("photoUrl")
-    val photoUrlString: String?,
-    override val displayName: String?,
-    override val phoneNumber: String? = null,
-    override val isEmailVerified: Boolean = false,
+    private val storedPhotoUrl: String?,
+    @SerialName("displayName")
+    private val storedDisplayName: String?,
+    @SerialName("phoneNumber")
+    private val storedPhoneNumber: String? = null,
+    @SerialName("isEmailVerified")
+    private val storedEmailVerified: Boolean = false,
     val lastSignInAt: Long,
     val providerIds: List<String> = emptyList(),
     val tokenIssuedAt: Long,
@@ -100,11 +104,11 @@ data class FirebaseUserImpl internal constructor(
         refreshToken = data["refreshToken"]?.jsonPrimitive?.contentOrNull ?: data.getValue("refresh_token").jsonPrimitive.content,
         expiresIn = data["expiresIn"]?.jsonPrimitive?.intOrNull ?: data.getValue("expires_in").jsonPrimitive.int,
         createdAt = createdAt,
-        email = email,
-        photoUrlString = photoUrl ?: data["photo_url"]?.jsonPrimitive?.contentOrNull,
-        displayName = displayName ?: data["display_name"]?.jsonPrimitive?.contentOrNull,
-        phoneNumber = phoneNumber,
-        isEmailVerified = isEmailVerified,
+        storedEmail = email,
+        storedPhotoUrl = photoUrl ?: data["photo_url"]?.jsonPrimitive?.contentOrNull,
+        storedDisplayName = displayName ?: data["display_name"]?.jsonPrimitive?.contentOrNull,
+        storedPhoneNumber = phoneNumber,
+        storedEmailVerified = isEmailVerified,
         lastSignInAt = lastSignInAt,
         providerIds = resolveProviderIds(data, existingProviderData, email, phoneNumber, isAnonymous),
         // Old persisted users mixed account creation and token time; refresh rather than extend their token lifetime.
@@ -114,6 +118,24 @@ data class FirebaseUserImpl internal constructor(
 
     override val metadata: FirebaseUserMetadata
         get() = FirebaseUserMetadata(createdAt, lastSignInAt)
+
+    /**
+     * The Android SDK's FirebaseUser is one mutable object that reload and the profile updates change in place. Here each
+     * change replaces the current user with a new instance, so an instance an app kept reads its profile from the current
+     * user when that is the same account, and an app's reference sees what the Android SDK's would.
+     */
+    private val live: FirebaseUserImpl
+        get() = FirebaseAuth.getInstance(app).user?.takeIf { it.uid == uid } ?: this
+
+    override val email: String? get() = live.storedEmail
+
+    val photoUrlString: String? get() = live.storedPhotoUrl
+
+    override val displayName: String? get() = live.storedDisplayName
+
+    override val phoneNumber: String? get() = live.storedPhoneNumber
+
+    override val isEmailVerified: Boolean get() = live.storedEmailVerified
 
     override val photoUrl: Uri?
         get() = photoUrlString?.let(Uri::parse)
@@ -179,6 +201,8 @@ data class FirebaseUserImpl internal constructor(
                             )
                         )
                     } else {
+                        // Deleting the signed-in user signs out, as in the Android SDK.
+                        FirebaseAuth.getInstance(app).let { auth -> if (auth.user?.uid == uid) auth.signOut() }
                         source.setResult(null)
                     }
                 }
@@ -358,7 +382,7 @@ class FirebaseAuth constructor(
 
     val FirebaseApp.key get() = "com.google.firebase.auth.FIREBASE_USER${"[$name]".takeUnless { isDefaultApp }.orEmpty()}"
 
-    private var user: FirebaseUserImpl? =
+    internal var user: FirebaseUserImpl? =
         FirebasePlatform.firebasePlatform
             .runCatching { retrieve(app.key)?.let { FirebaseUserImpl(app, data = jsonParser.parseToJsonElement(it).jsonObject) } }
             .onFailure { it.printStackTrace() }
@@ -460,11 +484,11 @@ class FirebaseAuth constructor(
                             user = previous.copy(
                                 uid = responseUid(data, previous.idToken),
                                 createdAt = profile["createdAt"]?.jsonPrimitive?.longOrNull ?: previous.createdAt,
-                                email = profile["email"]?.jsonPrimitive?.contentOrNull ?: previous.email,
-                                photoUrlString = profile["photoUrl"]?.jsonPrimitive?.contentOrNull ?: previous.photoUrlString,
-                                displayName = profile["displayName"]?.jsonPrimitive?.contentOrNull ?: previous.displayName,
-                                phoneNumber = profile["phoneNumber"]?.jsonPrimitive?.contentOrNull ?: previous.phoneNumber,
-                                isEmailVerified = profile["emailVerified"]?.jsonPrimitive?.booleanOrNull ?: previous.isEmailVerified,
+                                storedEmail = profile["email"]?.jsonPrimitive?.contentOrNull ?: previous.email,
+                                storedPhotoUrl = profile["photoUrl"]?.jsonPrimitive?.contentOrNull ?: previous.photoUrlString,
+                                storedDisplayName = profile["displayName"]?.jsonPrimitive?.contentOrNull ?: previous.displayName,
+                                storedPhoneNumber = profile["phoneNumber"]?.jsonPrimitive?.contentOrNull ?: previous.phoneNumber,
+                                storedEmailVerified = profile["emailVerified"]?.jsonPrimitive?.booleanOrNull ?: previous.isEmailVerified,
                                 providerIds = providerIds.ifEmpty { previous.providerIds }
                             )
                             source.setResult(AuthResultImpl(user, null, null))
@@ -768,11 +792,11 @@ class FirebaseAuth constructor(
                                     refreshToken = newBody["refreshToken"]?.jsonPrimitive?.contentOrNull ?: prev.refreshToken,
                                     expiresIn = newBody["expiresIn"]?.jsonPrimitive?.intOrNull ?: prev.expiresIn,
                                     createdAt = prev.createdAt,
-                                    email = newBody["newEmail"]?.jsonPrimitive?.contentOrNull ?: prev.email,
-                                    photoUrlString = newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
-                                    displayName = newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
-                                    phoneNumber = prev.phoneNumber,
-                                    isEmailVerified = prev.isEmailVerified,
+                                    storedEmail = newBody["newEmail"]?.jsonPrimitive?.contentOrNull ?: prev.email,
+                                    storedPhotoUrl = newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
+                                    storedDisplayName = newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
+                                    storedPhoneNumber = prev.phoneNumber,
+                                    storedEmailVerified = prev.isEmailVerified,
                                     lastSignInAt = prev.lastSignInAt,
                                     providerIds = prev.providerIds,
                                     tokenIssuedAt = if (newBody["idToken"]?.jsonPrimitive?.contentOrNull != null) System.currentTimeMillis() else prev.tokenIssuedAt,
@@ -849,11 +873,11 @@ class FirebaseAuth constructor(
                                     refreshToken = newBody["refreshToken"]?.jsonPrimitive?.contentOrNull ?: prev.refreshToken,
                                     expiresIn = newBody["expiresIn"]?.jsonPrimitive?.intOrNull ?: prev.expiresIn,
                                     createdAt = prev.createdAt,
-                                    email = newBody["newEmail"]?.jsonPrimitive?.contentOrNull ?: prev.email,
-                                    photoUrlString = newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
-                                    displayName = newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
-                                    phoneNumber = prev.phoneNumber,
-                                    isEmailVerified = prev.isEmailVerified,
+                                    storedEmail = newBody["newEmail"]?.jsonPrimitive?.contentOrNull ?: prev.email,
+                                    storedPhotoUrl = newBody["photoUrl"]?.jsonPrimitive?.contentOrNull ?: prev.photoUrlString,
+                                    storedDisplayName = newBody["displayName"]?.jsonPrimitive?.contentOrNull ?: prev.displayName,
+                                    storedPhoneNumber = prev.phoneNumber,
+                                    storedEmailVerified = prev.isEmailVerified,
                                     lastSignInAt = prev.lastSignInAt,
                                     providerIds = prev.providerIds,
                                     tokenIssuedAt = if (newBody["idToken"]?.jsonPrimitive?.contentOrNull != null) System.currentTimeMillis() else prev.tokenIssuedAt,
